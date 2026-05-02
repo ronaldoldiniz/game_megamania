@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MEGAMANIA - Space Shooter</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+  #gameContainer {
+    position: relative;
+    border: 2px solid #333;
+    box-shadow: 0 0 40px #ff6600, 0 0 80px #ff330055;
+  }
+  canvas { display: block; image-rendering: pixelated; }
+  #ui {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 12px;
+    background: rgba(0,0,0,0.85);
+    border-bottom: 2px solid #ff6600;
+    pointer-events: none;
+  }
+  .ui-score { color: #ffcc00; font-size: 14px; font-weight: bold; letter-spacing: 2px; text-shadow: 0 0 8px #ffcc00; }
+  .ui-lives { color: #ff4444; font-size: 14px; text-shadow: 0 0 8px #ff4444; }
+  .ui-level { color: #44ffcc; font-size: 14px; text-shadow: 0 0 8px #44ffcc; }
+  #bottomBar {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    display: flex;
+    align-items: center;
+    padding: 6px 12px;
+    background: rgba(0,0,0,0.85);
+    border-top: 2px solid #ff6600;
+    gap: 10px;
+    pointer-events: none;
+  }
+  .energy-label { color: #ff6600; font-size: 11px; font-weight: bold; letter-spacing: 1px; white-space: nowrap; }
+  #energyTrack {
+    flex: 1;
+    height: 14px;
+    background: #111;
+    border: 2px solid #ff6600;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  #energyFill {
+    height: 100%;
+    width: 100%;
+    background: linear-gradient(90deg, #ff3300, #ffcc00, #00ff88);
+    transition: width 0.1s;
+    box-shadow: 0 0 8px #ffcc00;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.88);
+    z-index: 10;
+  }
+  #overlay h1 {
+    color: #ffcc00;
+    font-size: 36px;
+    letter-spacing: 6px;
+    text-shadow: 0 0 20px #ff6600, 0 0 40px #ff3300;
+    margin-bottom: 8px;
+  }
+  #overlay .sub {
+    color: #44ffcc;
+    font-size: 13px;
+    letter-spacing: 3px;
+    margin-bottom: 30px;
+    text-shadow: 0 0 10px #44ffcc;
+  }
+  #overlay .info {
+    color: #aaa;
+    font-size: 12px;
+    margin: 4px 0;
+    letter-spacing: 1px;
+  }
+  #overlay .info span { color: #ffcc00; }
+  #overlay .btn {
+    margin-top: 28px;
+    background: none;
+    border: 2px solid #ff6600;
+    color: #ff6600;
+    font-family: 'Courier New', monospace;
+    font-size: 16px;
+    letter-spacing: 3px;
+    padding: 12px 32px;
+    cursor: pointer;
+    text-shadow: 0 0 8px #ff6600;
+    box-shadow: 0 0 12px #ff6600;
+    transition: all 0.2s;
+  }
+  #overlay .btn:hover {
+    background: #ff6600;
+    color: #000;
+    box-shadow: 0 0 24px #ff6600;
+  }
+  #overlay .waveTitle {
+    color: #ff44aa;
+    font-size: 22px;
+    letter-spacing: 4px;
+    text-shadow: 0 0 12px #ff44aa;
+    margin-bottom: 10px;
+  }
+  #overlay .finalScore {
+    color: #ffcc00;
+    font-size: 20px;
+    letter-spacing: 2px;
+    text-shadow: 0 0 10px #ffcc00;
+    margin-bottom: 20px;
+  }
+</style>
+</head>
+<body>
+<div id="gameContainer">
+  <div id="ui">
+    <span class="ui-score" id="scoreDisplay">SCORE: 0</span>
+    <span class="ui-level" id="levelDisplay">NÍVEL: 1</span>
+    <span class="ui-lives" id="livesDisplay">&#9679;&#9679;&#9679;</span>
+  </div>
+  <canvas id="gameCanvas"></canvas>
+  <div id="bottomBar">
+    <span class="energy-label">ENERGIA</span>
+    <div id="energyTrack"><div id="energyFill"></div></div>
+  </div>
+  <div id="overlay" id="overlay">
+    <h1>MEGAMANIA</h1>
+    <div class="sub">SPACE SHOOTER</div>
+    <div class="info">&#8592; &#8594; &nbsp; <span>MOVER</span></div>
+    <div class="info"><span>ESPAÇO</span> &nbsp; ATIRAR</div>
+    <div class="info"><span>Z</span> &nbsp; TIRO AUTOMÁTICO</div>
+    <div class="info" style="margin-top:10px">Destrua todas as ondas de inimigos!</div>
+    <div class="info">A energia diminui constantemente —</div>
+    <div class="info">limpar uma onda reabastece a energia!</div>
+    <button class="btn" id="startBtn">[ INICIAR ]</button>
+  </div>
+</div>
+
+<script>
+// ─── SETUP ───────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 480, H = 520;
+canvas.width = W; canvas.height = H;
+
+const UI_TOP = 32, UI_BOT = 30;
+const PLAY_TOP = UI_TOP, PLAY_BOT = H - UI_BOT;
+const PLAY_H = PLAY_BOT - PLAY_TOP;
+
+// ─── AUDIO ───────────────────────────────────────────────────────────────────
+const AC = new (window.AudioContext || window.webkitAudioContext)();
+
+function playLaser() {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.connect(g); g.connect(AC.destination);
+  o.type = 'square';
+  o.frequency.setValueAtTime(1400, AC.currentTime);
+  o.frequency.exponentialRampToValueAtTime(300, AC.currentTime + 0.12);
+  g.gain.setValueAtTime(0.18, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 0.12);
+  o.start(); o.stop(AC.currentTime + 0.13);
+}
+
+function playExplosion() {
+  const buf = AC.createBuffer(1, AC.sampleRate * 0.25, AC.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) * 0.9;
+  const src = AC.createBufferSource(), g = AC.createGain();
+  src.buffer = buf; src.connect(g); g.connect(AC.destination);
+  g.gain.setValueAtTime(0.5, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 0.25);
+  src.start();
+}
+
+function playEnergyAlert() {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.connect(g); g.connect(AC.destination);
+  o.type = 'sawtooth'; o.frequency.value = 200;
+  g.gain.setValueAtTime(0.15, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + 0.3);
+  o.start(); o.stop(AC.currentTime + 0.31);
+}
+
+function playLevelUp() {
+  [523, 659, 784, 1047].forEach((f, i) => {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.connect(g); g.connect(AC.destination);
+    o.type = 'square'; o.frequency.value = f;
+    const t = AC.currentTime + i * 0.1;
+    g.gain.setValueAtTime(0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    o.start(t); o.stop(t + 0.16);
+  });
+}
+
+// ─── PIXEL ART SPRITES ───────────────────────────────────────────────────────
+// Each sprite is a 16×12 array of color strings ('' = transparent)
+const SPRITES = {
+  // Hamburger
+  hamburger: [
+    '  ####  ',
+    ' #aa44# ',
+    '#aaaa44#',
+    '#887744#',
+    '########',
+    '#ffee88#',
+    '#ffcc44#',
+    '########',
+    '#44aa44#',
+    '#884422#',
+    ' #8844# ',
+    '  ####  ',
+  ],
+  // Cookie / Bolacha
+  cookie: [
+    ' ######  ',
+    '#cc9944# ',
+    '#cc9944##',
+    '#d4a44488',
+    '##cc9944#',
+    '#cc994422',
+    '#cc994422',
+    '##cc9944#',
+    '#d4a44488',
+    '#cc9944##',
+    '#cc9944# ',
+    ' ######  ',
+  ],
+  // Ferro de passar
+  iron: [
+    '        ',
+    '  ##### ',
+    ' #aaa4# ',
+    '#aaaaa4#',
+    '#aaaaa4#',
+    '########',
+    '#666666#',
+    '#666666#',
+    ' #6666# ',
+    '   ##   ',
+    '   ##   ',
+    '  ####  ',
+  ],
+  // Gravata borboleta
+  bowtie: [
+    '#      #',
+    '##    ##',
+    '########',
+    ' #4444# ',
+    '  ####  ',
+    '  ####  ',
+    ' #4444# ',
+    '########',
+    '##    ##',
+    '#      #',
+    '        ',
+    '        ',
+  ],
+  // Diamante
+  diamond: [
+    '   ##   ',
+    '  ####  ',
+    ' #4444# ',
+    '#44cc44#',
+    '#44cc44#',
+    '#44cc44#',
+    ' #4444# ',
+    '  ####  ',
+    '   ##   ',
+    '        ',
+    '        ',
+    '        ',
+  ],
+};
+
+const ENEMY_TYPES = ['hamburger', 'cookie', 'iron', 'bowtie', 'diamond'];
+
+const PALETTE = {
+  hamburger: ['#cc6600','#ffaa22','#88cc44','#ffcc88','#ff8800'],
+  cookie:    ['#cc9944','#ffdd88','#aa6622','#ffffff','#886633'],
+  iron:      ['#aabbcc','#ccddee','#778899','#eeeeff','#556677'],
+  bowtie:    ['#ff4488','#ff88bb','#cc2266','#ffaacc','#8800aa'],
+  diamond:   ['#44eeff','#88ffff','#00bbcc','#ffffff','#0066aa'],
+};
+
+function drawSprite(type, x, y, scale, frame) {
+  const rows = SPRITES[type];
+  const pal = PALETTE[type];
+  const W = rows[0].length, H = rows.length;
+  const colors = { '#': pal[0], '4': pal[1], 'a': pal[2], 'c': pal[3], '8': pal[4] };
+  const alt = frame % 2 === 1;
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      const ch = rows[r][c];
+      if (!ch || ch === ' ') continue;
+      let col = colors[ch] || pal[0];
+      if (alt && (r + c) % 3 === 0) col = '#ffffff44';
+      ctx.fillStyle = col;
+      ctx.fillRect(x + c * scale, y + r * scale, scale, scale);
+    }
+  }
+}
+
+// ─── PLAYER SPRITE ───────────────────────────────────────────────────────────
+function drawPlayer(x, y) {
+  const rows = [
+    '   ##   ',
+    '  #cc#  ',
+    ' #cccc# ',
+    '########',
+    '#ffff44#',
+    '########',
+    ' ##  ## ',
+  ];
+  const colors = { '#': '#4488ff', 'c': '#aaddff', 'f': '#ffff44' };
+  const sc = 3;
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const ch = rows[r][c];
+      if (!ch || ch === ' ') continue;
+      ctx.fillStyle = colors[ch] || '#4488ff';
+      ctx.fillRect(x + c * sc - 12, y + r * sc - 10, sc, sc);
+    }
+  }
+}
+
+// ─── STARS ───────────────────────────────────────────────────────────────────
+const STARS = Array.from({length: 80}, () => ({
+  x: Math.random() * W,
+  y: Math.random() * H,
+  r: Math.random() < 0.3 ? 2 : 1,
+  speed: 0.3 + Math.random() * 0.7,
+  bright: Math.random(),
+}));
+
+// Velocidade das estrelas em px/s (antes era px/frame; 0.3~1.0 × 60 = 18~60 px/s)
+function updateStars(dt) {
+  const dts = dt || 1/60; // fallback para menu
+  STARS.forEach(s => {
+    s.y += s.speed * 60 * dts;
+    if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
+  });
+}
+
+function drawStars() {
+  STARS.forEach(s => {
+    const b = 0.4 + 0.6 * s.bright;
+    ctx.fillStyle = `rgba(255,255,255,${b})`;
+    ctx.fillRect(s.x, s.y, s.r, s.r);
+  });
+}
+
+// ─── GAME STATE ──────────────────────────────────────────────────────────────
+let state = 'menu'; // menu | wave | levelup | gameover
+let score = 0, lives = 3, level = 1;
+let energy = 1.0; // 0..1
+// Energia drena por segundo (antes era por frame ~0.00018 × 60 ≈ 0.0108/s)
+const ENERGY_DRAIN_PER_SEC = 0.0108;
+let autoFire = false;
+let autoFireTimer = 0;
+
+// Velocidades em pixels/segundo (antes eram pixels/frame × 60)
+let player = { x: W/2, y: PLAY_BOT - 36, w: 24, h: 21, speed: 240 }; // 4 × 60
+let bullets = [];
+let enemies = [];
+let particles = [];
+let frame = 0;       // contador de frames para animação de sprite e efeitos
+let gameTime = 0;    // tempo acumulado de jogo em segundos
+let shootCooldown = 0; // em segundos
+const SHOOT_INTERVAL = 10 / 60; // 10 frames @ 60fps
+let alertCooldown = 0; // controla beep de energia em segundos
+let waveCleared = false;
+let waveName = '';
+let lastTimestamp = null; // para cálculo do delta time
+
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyZ') autoFire = !autoFire;
+  if (e.code === 'Space') e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ─── ENEMY FORMATION ─────────────────────────────────────────────────────────
+function spawnWave() {
+  const typeIdx = (level - 1) % ENEMY_TYPES.length;
+  const type = ENEMY_TYPES[typeIdx];
+  waveName = {
+    hamburger: '🍔 HAMBÚRGUERES',
+    cookie:    '🍪 BOLACHAS',
+    iron:      '👔 FERROS',
+    bowtie:    '🎀 GRAVATAS',
+    diamond:   '💎 DIAMANTES',
+  }[type];
+  enemies = [];
+  const cols = 8, rows = 3;
+  const ew = 36, eh = 26, gx = 12, gy = 14;
+  const startX = (W - cols * (ew + gx)) / 2 + gx;
+  const startY = PLAY_TOP + 20;
+  // speed em pixels/segundo (antes 0.7~1.x por frame × 60 ≈ 42~72 px/s)
+  const spd = (0.7 + level * 0.22) * 60;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      enemies.push({
+        x: startX + c * (ew + gx),
+        y: startY + r * (eh + gy),
+        w: ew, h: eh,
+        type,
+        alive: true,
+        dir: 1,
+        speed: spd + r * 0.08 * 60, // px/s
+        zigPhase: (r * cols + c) * 0.3,
+        zigAmp: 24 + r * 8,
+        baseX: startX + c * (ew + gx),
+        baseY: startY + r * (eh + gy),
+        dist: 0, // distância percorrida em pixels (substitui tick)
+      });
+    }
+  }
+}
+
+// ─── PARTICLES ───────────────────────────────────────────────────────────────
+function spawnParticles(x, y, color) {
+  for (let i = 0; i < 14; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    // velocidade em px/s (antes era px/frame, multiplica por 60)
+    const spd = (1.5 + Math.random() * 3) * 60;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 1.0,
+      // decay por segundo (antes ~0.04-0.08/frame × 60 ≈ 2.4-4.8/s)
+      decay: (0.04 + Math.random() * 0.04) * 60,
+      color,
+      size: 2 + Math.random() * 3,
+    });
+  }
+}
+
+// ─── UPDATE ──────────────────────────────────────────────────────────────────
+// dt = delta time em segundos (tempo real desde o último frame, cap em 100ms)
+function updateGame(dt) {
+  frame++;
+  gameTime += dt;
+
+  // Player move (pixels/segundo × dt)
+  if (keys['ArrowLeft'] || keys['KeyA'])  player.x = Math.max(player.w/2, player.x - player.speed * dt);
+  if (keys['ArrowRight'] || keys['KeyD']) player.x = Math.min(W - player.w/2, player.x + player.speed * dt);
+
+  // Tiro automático: dispara a cada SHOOT_INTERVAL segundos
+  if (autoFire) autoFireTimer += dt;
+  const wantShoot = keys['Space'] || (autoFire && autoFireTimer >= SHOOT_INTERVAL * 14 / 14);
+
+  if (shootCooldown > 0) shootCooldown -= dt;
+  if (wantShoot && shootCooldown <= 0) {
+    if (AC.state === 'suspended') AC.resume();
+    playLaser();
+    // velocidade do projétil em px/s (11 × 60)
+    bullets.push({ x: player.x, y: player.y - 16, w: 4, h: 12, speed: 660 });
+    shootCooldown = SHOOT_INTERVAL;
+    autoFireTimer = 0;
+  }
+
+  // Bullets
+  bullets = bullets.filter(b => {
+    b.y -= b.speed * dt;
+    return b.y + b.h > PLAY_TOP;
+  });
+
+  // Enemies — movimento baseado em dt e gameTime (não em frame count)
+  const aliveEnemies = enemies.filter(e => e.alive);
+
+  aliveEnemies.forEach(e => {
+    e.dist += e.speed * dt * 0.3; // distância percorrida em px
+    // Zigzag: usa gameTime para que o padrão seja idêntico independente do FPS
+    e.x = e.baseX + Math.sin(gameTime * 1.5 + e.zigPhase) * e.zigAmp;
+    e.y = e.baseY + e.dist;
+
+    // Chegou ao fundo — wrap para o topo (estilo Megamania)
+    if (e.y > PLAY_BOT - 20) {
+      e.baseY = PLAY_TOP - e.h;
+      e.dist = 0;
+    }
+  });
+
+  // Bullet-enemy collisions
+  bullets.forEach(b => {
+    aliveEnemies.forEach(e => {
+      if (!e.alive) return;
+      if (b.x < e.x + e.w && b.x + b.w > e.x &&
+          b.y < e.y + e.h && b.y + b.h > e.y) {
+        e.alive = false;
+        b.y = -999;
+        playExplosion();
+        const pc = PALETTE[e.type][0];
+        spawnParticles(e.x + e.w/2, e.y + e.h/2, pc);
+        score += 100 * level;
+      }
+    });
+  });
+
+  // Player-enemy collision
+  aliveEnemies.forEach(e => {
+    if (e.x < player.x + player.w/2 - 4 && e.x + e.w > player.x - player.w/2 + 4 &&
+        e.y < player.y + player.h/2 - 2 && e.y + e.h > player.y - player.h/2 + 2) {
+      loseLife();
+    }
+  });
+
+  // Particles
+  particles.forEach(p => {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= Math.pow(0.93, dt * 60); // fator de atrito normalizado por dt
+    p.vy *= Math.pow(0.93, dt * 60);
+    p.life -= p.decay * dt;
+  });
+  particles = particles.filter(p => p.life > 0);
+
+  // Energy — drena por segundo
+  energy -= ENERGY_DRAIN_PER_SEC * dt;
+  alertCooldown -= dt;
+  if (energy <= 0.15 && alertCooldown <= 0) {
+    playEnergyAlert();
+    alertCooldown = 1.5; // beepa no máximo a cada 1.5s
+  }
+  if (energy <= 0) {
+    energy = 0;
+    loseLife();
+  }
+
+  // Check wave cleared
+  if (aliveEnemies.length === 0 && !waveCleared) {
+    waveCleared = true;
+    energy = Math.min(1.0, energy + 0.6);
+    score += 500 * level;
+    playLevelUp();
+    setTimeout(() => {
+      level++;
+      waveCleared = false;
+      spawnWave();
+    }, 1200);
+  }
+
+  // Update stars (também com dt)
+  updateStars(dt);
+  updateUI();
+}
+
+function loseLife() {
+  lives--;
+  energy = 0.75;
+  if (lives <= 0) {
+    state = 'gameover';
+    showOverlay('gameover');
+  } else {
+    playEnergyAlert();
+    player.x = W / 2;
+  }
+}
+
+// ─── DRAW ─────────────────────────────────────────────────────────────────────
+function drawGame() {
+  ctx.fillStyle = '#000010';
+  ctx.fillRect(0, 0, W, H);
+  drawStars();
+
+  // Clipping region
+  ctx.save();
+  ctx.rect(0, PLAY_TOP, W, PLAY_H);
+  ctx.clip();
+
+  // Enemies
+  enemies.forEach(e => {
+    if (!e.alive) return;
+    drawSprite(e.type, e.x, e.y, 3, frame >> 3);
+  });
+
+  // Bullets
+  bullets.forEach(b => {
+    ctx.fillStyle = '#00ffff';
+    ctx.shadowColor = '#00ffff';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(b.x - b.w/2, b.y, b.w, b.h);
+    ctx.shadowBlur = 0;
+  });
+
+  // Player
+  if (state === 'wave') {
+    const flash = Math.floor(frame / 4) % 2 === 0;
+    if (energy > 0.15 || flash) drawPlayer(player.x, player.y);
+  }
+
+  // Particles
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+  });
+  ctx.globalAlpha = 1;
+
+  ctx.restore();
+
+  // Scanlines subtle
+  ctx.fillStyle = 'rgba(0,0,0,0.07)';
+  for (let y = PLAY_TOP; y < PLAY_BOT; y += 3) ctx.fillRect(0, y, W, 1);
+}
+
+function updateUI() {
+  document.getElementById('scoreDisplay').textContent = 'SCORE: ' + score.toString().padStart(6, '0');
+  document.getElementById('levelDisplay').textContent = 'NÍVEL: ' + level;
+  const hearts = '♥'.repeat(lives) + '♡'.repeat(Math.max(0, 3 - lives));
+  document.getElementById('livesDisplay').textContent = hearts;
+  const pct = Math.max(0, Math.min(1, energy));
+  document.getElementById('energyFill').style.width = (pct * 100) + '%';
+  // Color shift
+  const r = Math.round(255 * (1 - pct));
+  const g = Math.round(200 * pct);
+  document.getElementById('energyFill').style.background = `linear-gradient(90deg, rgb(${r},0,0), rgb(${r},${g},0), #00ff88)`;
+}
+
+// ─── OVERLAY ──────────────────────────────────────────────────────────────────
+function showOverlay(mode) {
+  const overlay = document.getElementById('overlay');
+  overlay.style.display = 'flex';
+  overlay.innerHTML = '';
+
+  if (mode === 'menu') {
+    overlay.innerHTML = `
+      <h1>MEGAMANIA</h1>
+      <div class="sub">SPACE SHOOTER</div>
+      <div class="info">&#8592; &#8594; &nbsp; <span>MOVER</span></div>
+      <div class="info"><span>ESPAÇO</span> &nbsp; ATIRAR</div>
+      <div class="info"><span>Z</span> &nbsp; TIRO AUTOMÁTICO</div>
+      <div class="info" style="margin-top:10px">Destrua todas as ondas de inimigos!</div>
+      <div class="info">A energia diminui — limpar onda a reabastece!</div>
+      <button class="btn" id="startBtn">[ INICIAR ]</button>`;
+    overlay.querySelector('#startBtn').onclick = startGame;
+  } else if (mode === 'gameover') {
+    overlay.innerHTML = `
+      <h1>GAME OVER</h1>
+      <div class="finalScore">PONTUAÇÃO FINAL: ${score.toString().padStart(6,'0')}</div>
+      <div class="info">Você chegou ao <span>Nível ${level}</span></div>
+      <button class="btn" id="startBtn">[ JOGAR NOVAMENTE ]</button>`;
+    overlay.querySelector('#startBtn').onclick = startGame;
+  }
+}
+
+function startGame() {
+  score = 0; lives = 3; level = 1; energy = 1.0;
+  bullets = []; particles = []; waveCleared = false;
+  frame = 0; gameTime = 0; autoFireTimer = 0;
+  shootCooldown = 0; alertCooldown = 0;
+  lastTimestamp = null; // reseta o timer de delta time
+  player.x = W / 2;
+  spawnWave();
+  document.getElementById('overlay').style.display = 'none';
+  state = 'wave';
+  if (AC.state === 'suspended') AC.resume();
+}
+
+// ─── LOOP ─────────────────────────────────────────────────────────────────────
+function loop(timestamp) {
+  // Calcula delta time em segundos, limitado a 100ms para evitar saltos grandes
+  if (lastTimestamp === null) lastTimestamp = timestamp;
+  const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
+  lastTimestamp = timestamp;
+
+  if (state === 'wave') updateGame(dt);
+  else if (state === 'menu' || state === 'gameover') { updateStars(dt); updateUI(); }
+  drawGame();
+  requestAnimationFrame(loop);
+}
+
+// Init
+showOverlay('menu');
+loop();
+</script>
+</body>
+</html>
